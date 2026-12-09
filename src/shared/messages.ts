@@ -19,6 +19,11 @@ export interface IntensityUpdateMessage {
   type: "intensity-update";
   result: IntensityResult;
   config: Config;
+  /**
+   * The raw signals behind the result (tracker domains, organisations, field
+   * labels and lengths — never typed values), for the cave and honest buttons.
+   */
+  signals: TabSignals;
 }
 
 /** content script -> background: forwarded fingerprinting evidence delta. */

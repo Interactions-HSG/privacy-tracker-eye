@@ -173,6 +173,16 @@ export interface Config {
    */
   miners: boolean;
   /**
+   * Cave of the Data: a cave entrance on the page opens an underground view of
+   * the fields filled in here and the tracker companies seen on this page.
+   */
+  cave: boolean;
+  /**
+   * Honest Buttons: hovering a sign-in / continue / cookie button on a tracked
+   * page shows what clicking it really does, naming the trackers detected.
+   */
+  honestButtons: boolean;
+  /**
    * Research override. When non-null, the eye ignores measured intensity and
    * uses this fixed value in [0, 1] — used to script experimental conditions.
    */
@@ -188,6 +198,8 @@ export const DEFAULT_CONFIG: Config = {
   skin: "neutral",
   inspection: true,
   miners: true,
+  cave: false,
+  honestButtons: false,
   intensityOverride: null,
   logging: false,
 };

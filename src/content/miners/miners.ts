@@ -20,6 +20,23 @@ import { shirtFor, type Shirt } from "./shirts";
 
 const ROOT_ID = "tracker-eye-miners";
 
+/**
+ * Optional home for the crew (used by the Cave of the Data, src/content/cave/):
+ * instead of running in from a window edge and out of the window again, the
+ * miners come out of this point and carry their loads back into it.
+ */
+export interface MinerHome {
+  /** Where the miners go in and out, in client px (feet position), or null if not there. */
+  point(): { x: number; y: number } | null;
+  /** A miner is setting off from home. */
+  onDeparture(): void;
+  /** A miner has carried its load back home. */
+  onArrival(): void;
+}
+
+/** Distance over which a miner fades as it walks into (or out of) its home. */
+const HOME_FADE_PX = 34;
+
 /** Drawing box of one miner, in CSS px. Feet stand at (FOOT_X, FOOT_Y). */
 const BOX_W = 76;
 const BOX_H = 62;
@@ -90,6 +107,8 @@ interface Miner {
   nextTrip: number;
   /** Individual running pace on the way out. */
   pace: number;
+  /** Where this miner worked on the field (client x), for the way home. */
+  workX: number;
   /** Pose handed to draw(): forward pitch (rad), lift off the ground (px), leg tuck (0..1). */
   lean: number;
   hop: number;
@@ -117,6 +136,12 @@ export class MinerCrew {
   private nextSquad = 0;
   private raf = 0;
   private lastT = 0;
+  private home: MinerHome | null = null;
+
+  /** Give the crew a home to come out of and return to, or null for the window edges. */
+  setHome(home: MinerHome | null): void {
+    this.home = home;
+  }
 
   /** Whose shirts the crew wears — the tracker organisations on this page. */
   setOrganizations(organizations: readonly string[]): void {
@@ -171,14 +196,33 @@ export class MinerCrew {
       if (present) m.rect = geom.rect;
       this.step(m, dt, m.rect, vw, present, !busySquads.has(m.squad));
     }
+    const home = this.home?.point() ?? null;
     this.miners = this.miners.filter((m) => {
-      const gone = m.phase === "leave" && (m.x < -BOX_W || m.x > vw + BOX_W);
-      if (gone) m.canvas.remove();
+      const gone =
+        m.phase === "leave" &&
+        (home ? (m.x - home.x) * m.side >= 0 : m.x < -BOX_W || m.x > vw + BOX_W);
+      if (gone) {
+        m.canvas.remove();
+        if (home) this.home?.onArrival();
+      }
       return !gone;
     });
     for (const m of this.miners) {
       // Stand on the field's top edge; if there is no headroom, on its bottom edge.
-      const groundY = m.rect.top >= BOX_H ? m.rect.top + 3 : m.rect.top + m.rect.height + 2;
+      let groundY = m.rect.top >= BOX_H ? m.rect.top + 3 : m.rect.top + m.rect.height + 2;
+      let opacity = 1;
+      if (home && (m.phase === "enter" || m.phase === "leave")) {
+        // On the way between home and the field: walk the slope between them,
+        // and fade in / out at the cave's mouth.
+        const workX = m.phase === "enter" ? clamp(m.rect.left + m.rect.width * m.slot, 24, vw - 24) : m.workX;
+        const span = workX - home.x;
+        const p = Math.abs(span) < 1 ? 1 : clamp((m.x - home.x) / span, 0, 1);
+        groundY = lerp(home.y, groundY, p);
+        // Still inside (behind the mouth) = hidden; just outside = fading in.
+        const inside = (m.x - home.x) * m.side > 0;
+        opacity = inside ? 0 : clamp(Math.abs(m.x - home.x) / HOME_FADE_PX, 0, 1);
+      }
+      m.canvas.style.opacity = opacity.toFixed(2);
       m.canvas.style.transform = `translate(${(m.x - (m.facing === 1 ? FOOT_X : BOX_W - FOOT_X)).toFixed(1)}px, ${(groundY - FOOT_Y + m.hop).toFixed(1)}px)`;
       draw(m);
     }
@@ -209,8 +253,11 @@ export class MinerCrew {
     const layer = this.ensureLayer();
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     const vw = document.documentElement?.clientWidth || window.innerWidth;
-    const side = this.nextSide;
+    const home = this.home?.point() ?? null;
+    let side = this.nextSide;
     this.nextSide = side === 1 ? -1 : 1;
+    // With a home, they come out of it and go back to it, whichever side it is on.
+    if (home) side = home.x <= geom.rect.left + geom.rect.width / 2 ? -1 : 1;
     const squad = this.nextSquad++;
 
     for (let i = 0; i < size; i++) {
@@ -248,7 +295,8 @@ export class MinerCrew {
         rect: geom.rect,
         phase: "enter",
         squad,
-        x: side === -1 ? -behind : vw + behind,
+        // Out of the home one after the other, or in from beyond the window edge.
+        x: home ? home.x + side * i * SQUAD_SPACING * 0.8 : side === -1 ? -behind : vw + behind,
         side,
         slot: (place + 1) / (size + 1),
         facing: side === -1 ? 1 : -1,
@@ -265,10 +313,12 @@ export class MinerCrew {
         tripT: -1,
         nextTrip: 260 + Math.random() * 500,
         pace: 0.88 + Math.random() * 0.26,
+        workX: 0,
         lean: 0,
         hop: 0,
         tuck: 0,
       });
+      if (home) this.home?.onDeparture();
     }
   }
 
@@ -374,6 +424,7 @@ export class MinerCrew {
   }
 
   private sendHome(m: Miner): void {
+    m.workX = m.x;
     m.phase = "leave";
     m.facing = m.side;
   }

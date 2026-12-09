@@ -9,6 +9,8 @@
 //   4. Watch the form fields the participant fills in, send the eye over to
 //      read along, and report the *kind* of each disclosure to the background.
 //   5. Send in the data miners, who carry what is typed out of the window.
+//   6. Cave of the Data (cave/): where the miners take it, and who was watching.
+//   7. Honest Buttons (honest-buttons/): what clicking a button really does.
 
 import { SCORING } from "../shared/scoring-config";
 import {
@@ -19,12 +21,19 @@ import {
 import { EyeOverlay } from "./eye/overlay";
 import { FieldWatcher } from "./field-watcher";
 import { MinerCrew } from "./miners/miners";
+import { DataCave } from "./cave/cave";
+import { HonestButtons } from "./honest-buttons/honest-buttons";
 
 const overlay = new EyeOverlay();
 const miners = new MinerCrew();
 // The eye's flight and the miners are separate study conditions on one watcher.
 let flightOn = true;
 let minersOn = false;
+let eyeOn = true;
+let caveOn = false;
+const cave = new DataCave();
+const honestButtons = new HonestButtons();
+honestButtons.install();
 
 // --- 1. Inject the page-world fingerprint probe -----------------------------
 // The Chrome build declares the probe in its manifest as a MAIN-world content
@@ -56,10 +65,14 @@ window.addEventListener("message", (event) => {
 // --- 4. Close inspection of form fields -------------------------------------
 const watcher = new FieldWatcher({
   onInspect: (target) => {
-    overlay.inspect(flightOn ? target : null);
-    miners.inspect(minersOn ? target : null);
+    // The cave may keep the watcher running while the eye is hidden; the eye
+    // and the miners only come out when the eye is shown.
+    overlay.inspect(flightOn && eyeOn ? target : null);
+    miners.inspect(minersOn && eyeOn ? target : null);
   },
   onDisclosure: (kind, label, chars, sensitivity) => {
+    // The cave keeps its own list, so it does not depend on the background.
+    if (caveOn) cave.recordField(kind, label, chars);
     // Kind, label and length only — the typed value stays in this page.
     void browser.runtime
       .sendMessage({ type: "disclosure-report", kind, label, chars, sensitivity } satisfies Message)
@@ -98,8 +111,38 @@ browser.runtime.onMessage.addListener((message: Message) => {
   const forced = config.skin === "google" ? "Google" : config.skin === "amazon" ? "Amazon" : null;
   miners.setOrganizations(employers.length > 0 ? employers : forced ? [forced] : []);
 
-  watcher.setEnabled(tracked && (flightOn || minersOn));
+  // 6 & 7. The two assignment ideas, each behind its own switch. They use the
+  // measured tracking only (never the mock intensity), so they stay honest.
+  eyeOn = config.eyeEnabled;
+  const measuredTracked = message.result.intensity >= SCORING.bands.low;
+  // An older background (extension not reloaded yet) sends no signals: the
+  // cave then works from what this page knows itself.
+  caveOn = config.cave === true;
+  const honestOn = config.honestButtons === true;
+
+  // The watcher drives the eye's flight and the miners, so it is armed first:
+  // nothing in the two new features may ever keep the eye or the miners away.
+  // The cave needs it too: it lists the fields filled in on this page.
+  watcher.setEnabled((tracked && (flightOn || minersOn)) || (caveOn && measuredTracked));
+
+  // With the cave on, the miners come out of it and carry the data back in.
+  const viaMiners = minersOn && config.eyeEnabled && tracked;
+  guarded("cave", () => {
+    cave.update(caveOn, message.signals, message.result, viaMiners);
+    miners.setHome(caveOn ? cave.home : null);
+  });
+  guarded("honest buttons", () => honestButtons.update(honestOn, message.result));
 });
+
+/** Run one of the new features so that an error there cannot stop the rest. */
+function guarded(name: string, run: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    console.warn(`[tracker-eye] ${name} failed:`, error);
+    if (name === "cave") miners.setHome(null); // back to the window edges
+  }
+}
 
 // Feed cursor movement to the eye (throttled to animation cadence by the eye).
 window.addEventListener(

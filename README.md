@@ -13,6 +13,73 @@ behaviour — gaze, blinking, pupil, posture — **never through text**.
 > signals; the eye is driven by a continuous tracking-intensity score. Loads as
 > an unpacked extension and packages as an `.xpi`/`.zip` for AMO.
 
+## Our two ideas (Ubiquitous Computing, Assignment 3)
+
+Two new features, each in its own folder and behind its own switch in the
+panel. Both are **off by default**; the eye and the miners keep working
+alongside them, so everything can be compared on the same page.
+
+* **Cave of the Data** (`src/content/cave/`). At first there is no cave. When
+  you type into a field, a cave opens in the left edge of the page, the data
+  miners come **out of it**, mine the field, and run **back into it** with
+  their baskets. Only once they are all back inside can you click the cave
+  (it then shows a counter of the fields you filled in). If the miners are
+  switched off, the cave appears by itself after you fill in a field.
+  Clicking it opens an underground view: a miner sorts one gem per field at a
+  table while buyers wait across the cave, one per tracker company detected on
+  the page, waving banknotes. Under the scene are two short rows of chips:
+  **Dug up** (the labels of the fields you filled in, never the text) and
+  **Buyers** (each company in its colours, with a short phrase such as "ads
+  that follow you"). Close it with "Back up" or Escape.
+* **Honest Buttons** (`src/content/honest-buttons/`). Hover or focus a
+  sign-in, sign-up, continue, connect, subscribe, add-to-cart or
+  accept-cookies button, and the button's own label is rewritten in red
+  with what clicking it really does: "Continue" becomes *"Send your name,
+  e-mail and password while Google watches"*. The button keeps its own look
+  (green on Nimbus Market); only the text turns red. Next to it pops up a
+  small shipping label from **"DPS – Data Parcel Service"**: from you, to the
+  trackers on the page, with what the form holds inside, and a red rubber
+  stamp that matches the button ("HANDLE WITH GREED", "IDENTITY CONFIRMED",
+  …). Move away and the original label comes back; the button still does what
+  it did before. On a page with no detected trackers, nothing changes.
+
+**Turn them on:** open the Tracker Eye panel (toolbar icon) and tick
+**Cave of the Data** and/or **Honest buttons**. Try them on Nimbus Market
+(`npm run study`, then http://localhost:8137/signup.html).
+
+**Honesty and privacy.** Companies, domains and request counts are real
+detections; neither feature uses the mock intensity. We cannot see which
+company received which field, so the cave says "was watching" and the
+buttons say "while … watch(es)". The short phrases on the cave's buyer chips
+are general descriptions per tracker category (`src/content/cave/uses.ts`),
+not observations; the stamps on the parcel label are jokes. The report says so. Neither feature reads, stores or sends what you type: they only
+use field labels, kinds and character counts, which the extension already
+collected.
+
+**Files added**
+
+| File | What it does |
+|---|---|
+| `src/content/cave/cave.ts` | The entrance, the underground panel and its lists |
+| `src/content/cave/scene.ts` | The SVG scene: miner, gems, buyers, trails |
+| `src/content/cave/uses.ts` | Short phrase per kind of tracker, for the buyer chips |
+| `src/content/cave/styles.ts` | Cave styles (Shadow DOM) |
+| `src/content/honest-buttons/honest-buttons.ts` | Hover/focus handling, relabelling the button and putting it back, the shipping label |
+| `src/content/honest-buttons/intents.ts` | Recognises what a button is for from its text |
+| `src/content/honest-buttons/parcel.ts` | The jokes on the shipping label (stamps, contents) |
+| `src/content/honest-buttons/styles.ts` | Style of the relabelled button, and the window styles (Shadow DOM) |
+
+**Files changed (only where needed)**
+
+| File | Change |
+|---|---|
+| `src/shared/types.ts` | Two config switches, `cave` and `honestButtons` (default off) |
+| `src/shared/messages.ts` | `intensity-update` now also carries the tab's signals |
+| `src/background/index.ts` | Sends those signals with each update |
+| `src/content/index.ts` | Creates both features and passes them each update; with the cave on, gives the miners the cave as their home; the cave also keeps the field watcher on |
+| `src/content/miners/miners.ts` | Optional "home" (`setHome`): with one, the miners come out of it and run back into it instead of using the window edges. Without one, unchanged |
+| `src/popup/popup.html`, `src/popup/popup.ts` | The two switches |
+
 ## What is new in 0.2
 
 Three additions, all aimed at one hypothesis: **making the consequence of
